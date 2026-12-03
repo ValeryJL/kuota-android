@@ -4,4 +4,6 @@ app/build/
 local.properties
 *.jks
 *.keystore
+*.base64.txt
+keystore.local.txt
 .idea/

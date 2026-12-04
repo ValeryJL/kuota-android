@@ -1,13 +1,22 @@
 # Kuota Android
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](./LICENSE)
+[![CI/CD Android](https://github.com/ValeryJL/kuota-android/actions/workflows/ci-cd-android.yml/badge.svg)](https://github.com/ValeryJL/kuota-android/actions/workflows/ci-cd-android.yml)
+[![Latest Release](https://img.shields.io/github/v/release/ValeryJL/kuota-android?style=flat-square&label=APK%20Release)](https://github.com/ValeryJL/kuota-android/releases/latest)
 [![Web App](https://img.shields.io/badge/Web-kuota.valkery.com.ar-10B981?style=flat-square)](https://kuota.valkery.com.ar)
 
 Aplicación móvil nativa para Android desarrollada en **Kotlin + Jetpack Compose** conectada en tiempo real con **Supabase** para el ecosistema **Kuota**.
 
-🌐 **Versión Web:** [https://kuota.valkery.com.ar](https://kuota.valkery.com.ar)
+🌐 **Versión Web:** [https://kuota.valkery.com.ar](https://kuota.valkery.com.ar) · 📦 **Descargar APK:** [Último Release](https://github.com/ValeryJL/kuota-android/releases/latest)
 
-## Ecosistema Kuota
+## Arquitectura del Ecosistema
+
+```mermaid
+flowchart LR
+  Android["kuota-android (Compose + ViewModel)"] -->|HTTPS / TLS| SB["kuota-supabase (PostgreSQL + RLS)"]
+  Android -->|SHA-256 + Cert Check| GH["GitHub Releases OTA"]
+  Web["kuota-web (Cloudflare Workers)"] -->|HTTPS / TLS| SB
+```
 
 | Repositorio | Rol | Enlace |
 |---|---|---|
@@ -30,6 +39,8 @@ Configurar `SUPABASE_URL` y `SUPABASE_ANON_KEY` en `local.properties` (sin commi
 .\gradlew testDebugUnitTest assembleDebug
 ```
 
-## Licencia
+## Contribuir y Seguridad
 
-Distribuido bajo licencia [MIT](./LICENSE).
+- Leé [CONTRIBUTING.md](./CONTRIBUTING.md) para enviar Pull Requests.
+- Reportá vulnerabilidades siguiendo [SECURITY.md](./SECURITY.md).
+- Distribuido bajo licencia [MIT](./LICENSE).

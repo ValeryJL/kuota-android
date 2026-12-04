@@ -147,18 +147,19 @@ object GitHubUpdater {
             .url(checksumUrl)
             .header("User-Agent", "Kuota-Android/${BuildConfig.VERSION_NAME}")
             .build()
-        downloadClient.newCall(req).execute().use { resp ->
+        val text = downloadClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return null
-            val text = resp.body?.string().orEmpty()
-            for (line in text.lineSequence()) {
-                val trimmed = line.trim()
-                if (trimmed.endsWith("app-release.apk") || trimmed.contains("app-release.apk")) {
-                    val hash = trimmed.split(Regex("""\s+""")).firstOrNull().orEmpty()
-                    if (hash.matches(Regex("""^[0-9a-fA-F]{64}$"""))) return hash
-                }
-            }
+            resp.body?.string().orEmpty()
         }
-        return null
+        return text.lineSequence()
+            .map { it.trim() }
+            .filter { it.contains("app-release.apk") }
+            .mapNotNull { line ->
+                line.split(Regex("""\s+"""))
+                    .firstOrNull()
+                    ?.takeIf { it.matches(Regex("""^[0-9a-fA-F]{64}$""")) }
+            }
+            .firstOrNull()
     }
 
     private fun sha256Hex(file: File): String {

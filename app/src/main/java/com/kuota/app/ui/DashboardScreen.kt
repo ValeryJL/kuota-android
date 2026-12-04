@@ -77,7 +77,8 @@ fun DashboardScreen(
         else -> 2
     }
     val prevMonthQ2 = KuotaRepository.computeMonthPeriodIncome(state, prevYm.year, prevYm.monthValue, lastPeriodIdx)
-    val currentQ1 = KuotaRepository.computeMonthPeriodIncome(state, year, month, 1)
+    val currentQ1 = if (state.profile.payPeriod.value == "monthly") 0.0
+    else KuotaRepository.computeMonthPeriodIncome(state, year, month, 1)
     val currentQ2 = if (state.profile.payPeriod.value == "monthly") 0.0
     else KuotaRepository.computeMonthPeriodIncome(state, year, month, 2)
     val extrasAndShared = state.sharedSpaceIncome

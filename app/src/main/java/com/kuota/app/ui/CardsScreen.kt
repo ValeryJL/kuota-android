@@ -309,6 +309,7 @@ private fun CardEditorDialog(
                             closingWeekday = if (ruleType == ClosingRuleType.NTH_WEEKDAY) weekday else null,
                             dueOffsetDays = if (ruleType == ClosingRuleType.NTH_WEEKDAY) (offsetDays.toIntOrNull() ?: 13) else null,
                             colorHex = colorHex,
+                            network = initial?.network ?: "other",
                             spaceId = spaceId,
                         ),
                     )

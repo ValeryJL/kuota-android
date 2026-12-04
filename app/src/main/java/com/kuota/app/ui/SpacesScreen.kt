@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,7 +42,7 @@ fun SpacesScreen(
     onRespondInvite: (String, Boolean) -> Unit,
 ) {
     var newSpaceName by remember { mutableStateOf("") }
-    var inviteEmail by remember { mutableStateOf("") }
+    val inviteEmails = remember { mutableStateMapOf<String, String>() }
 
     val pendingForMe = state.spaceMembers.filter {
         it.status == "pending" && it.email.equals(currentUserEmail.orEmpty(), ignoreCase = true)
@@ -141,17 +142,18 @@ fun SpacesScreen(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val currentInviteEmail = inviteEmails[space.id].orEmpty()
                         OutlinedTextField(
-                            value = inviteEmail,
-                            onValueChange = { inviteEmail = it },
+                            value = currentInviteEmail,
+                            onValueChange = { inviteEmails[space.id] = it },
                             label = { Text("Email a invitar") },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
                         OutlinedButton(onClick = {
-                            if (inviteEmail.isNotBlank()) {
-                                onInviteMember(space.id, inviteEmail)
-                                inviteEmail = ""
+                            if (currentInviteEmail.isNotBlank()) {
+                                onInviteMember(space.id, currentInviteEmail)
+                                inviteEmails[space.id] = ""
                             }
                         }) {
                             Text("Invitar")

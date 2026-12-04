@@ -136,9 +136,13 @@ object KuotaRepository {
             currency = prof?.currency ?: "ARS",
             currencyFormat = prof?.currencyFormat ?: "es-AR",
             defaultHourlyRate = prof?.defaultHourlyRate ?: 7500.0,
+            defaultStartTime = prof?.defaultStartTime ?: "07:00",
+            defaultEndTime = prof?.defaultEndTime ?: "17:00",
+            includeHolidaysInAuto = prof?.includeHolidaysInAuto ?: false,
             payPeriod = PayPeriodType.fromValue(prof?.payPeriod),
             salaryEnabled = prof?.salaryEnabled ?: false,
             accentId = AccentId.fromId(prof?.accentId),
+            carryOverOverride = prof?.carryOverOverride,
         )
 
         val spaces = spacesDef.await().map {
@@ -339,35 +343,46 @@ object KuotaRepository {
         )
     }
 
-    suspend fun updateProfile(userId: String, profile: UserProfileSettings) {
-        runCatching {
-            db.from("profiles").update(
-                buildJsonObject {
-                    put("full_name", profile.fullName)
-                    put("currency", profile.currency)
-                    put("currency_format", profile.currencyFormat)
-                    put("default_hourly_rate", profile.defaultHourlyRate)
-                    put("pay_period", profile.payPeriod.value)
-                    put("salary_enabled", profile.salaryEnabled)
-                    put("accent_id", profile.accentId.id)
-                },
-            ) {
-                filter { eq("id", userId) }
-            }
+    suspend fun updateProfile(userId: String, profile: UserProfileSettings): Result<Unit> = runCatching {
+        db.from("profiles").upsert(
+            buildJsonObject {
+                put("id", userId)
+                put("full_name", profile.fullName)
+                put("currency", profile.currency)
+                put("currency_format", profile.currencyFormat)
+                put("default_hourly_rate", profile.defaultHourlyRate)
+                put("default_start_time", profile.defaultStartTime)
+                put("default_end_time", profile.defaultEndTime)
+                put("include_holidays_in_auto", profile.includeHolidaysInAuto)
+                if (profile.carryOverOverride != null) {
+                    put("carry_over_override", profile.carryOverOverride)
+                } else {
+                    put("carry_over_override", kotlinx.serialization.json.JsonNull)
+                }
+                put("pay_period", profile.payPeriod.value)
+                put("salary_enabled", profile.salaryEnabled)
+                put("accent_id", profile.accentId.id)
+            },
+        ) {
+            onConflict = "id"
         }
+        Unit
     }
 
-    suspend fun updateInstallmentPaid(installmentId: String, isPaid: Boolean) {
-        runCatching {
-            db.from("expense_installments").update(
-                buildJsonObject {
-                    put("is_paid", isPaid)
-                    if (isPaid) put("paid_at", Instant.now().toString())
-                },
-            ) {
-                filter { eq("id", installmentId) }
-            }
+    suspend fun updateInstallmentPaid(installmentId: String, isPaid: Boolean): Result<Unit> = runCatching {
+        db.from("expense_installments").update(
+            buildJsonObject {
+                put("is_paid", isPaid)
+                if (isPaid) {
+                    put("paid_at", Instant.now().toString())
+                } else {
+                    put("paid_at", kotlinx.serialization.json.JsonNull)
+                }
+            },
+        ) {
+            filter { eq("id", installmentId) }
         }
+        Unit
     }
 
     suspend fun upsertFixedInstallmentPaid(

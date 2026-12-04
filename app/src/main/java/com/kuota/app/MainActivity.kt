@@ -80,7 +80,9 @@ class MainActivity : ComponentActivity() {
             val ui by vm.ui.collectAsState()
 
             LaunchedEffect(Unit) {
-                vm.checkForUpdates()
+                if (ui.updateResult == null && !ui.updateChecking) {
+                    vm.checkForUpdates()
+                }
             }
 
             KuotaTheme(accentId = ui.state.profile.accentId) {

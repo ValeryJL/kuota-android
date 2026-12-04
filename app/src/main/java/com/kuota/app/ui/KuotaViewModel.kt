@@ -26,6 +26,7 @@ import com.kuota.app.domain.WorkEntryRecord
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,6 +68,8 @@ data class KuotaUiState(
 class KuotaViewModel : ViewModel() {
     private val _ui = MutableStateFlow(KuotaUiState())
     val ui: StateFlow<KuotaUiState> = _ui.asStateFlow()
+    private var refreshJob: Job? = null
+    private val invoicingLocks = mutableSetOf<String>()
 
     init {
         if (SupabaseClientProvider.isConfigured) {
@@ -88,13 +91,20 @@ class KuotaViewModel : ViewModel() {
                         }
                         is SessionStatus.NotAuthenticated -> {
                             if (!_ui.value.isDemo) {
+                                refreshJob?.cancel()
                                 _ui.update {
                                     it.copy(
                                         isAuthenticated = false,
                                         userId = null,
                                         userEmail = null,
+                                        state = KuotaState(),
                                     )
                                 }
+                            }
+                        }
+                        is SessionStatus.RefreshFailure -> {
+                            _ui.update {
+                                it.copy(statusMessage = "No se pudo renovar la sesión; revisá tu conexión.")
                             }
                         }
                         else -> Unit
@@ -191,7 +201,8 @@ class KuotaViewModel : ViewModel() {
         if (_ui.value.isDemo || !SupabaseClientProvider.isConfigured) return
         val y = _ui.value.year
         val m = _ui.value.month
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             _ui.update { it.copy(isLoading = true) }
             val loaded = KuotaRepository.loadState(uid, y, m)
             _ui.update { cur ->
@@ -226,7 +237,11 @@ class KuotaViewModel : ViewModel() {
         _ui.update { it.copy(state = it.state.copy(profile = next)) }
         val uid = _ui.value.userId
         if (!_ui.value.isDemo && uid != null) {
-            viewModelScope.launch { KuotaRepository.updateProfile(uid, next) }
+            viewModelScope.launch {
+                KuotaRepository.updateProfile(uid, next).onFailure { err ->
+                    _ui.update { it.copy(statusMessage = "Error al guardar perfil: ${err.message}") }
+                }
+            }
         }
     }
 
@@ -710,6 +725,8 @@ class KuotaViewModel : ViewModel() {
     fun invoicePeriod(periodIndex: Int, finalAmount: Double) {
         val cur = _ui.value
         val mk = Calculations.getMonthKey(cur.year, cur.month)
+        val lockKey = "$mk:$periodIndex"
+        if (!invoicingLocks.add(lockKey)) return
         val uid = cur.userId
         val nowIso = Instant.now().toString()
         val basePeriods = cur.state.salaryPeriodsByMonth[mk] ?: listOf(
@@ -743,15 +760,21 @@ class KuotaViewModel : ViewModel() {
         }
         if (!cur.isDemo && uid != null) {
             viewModelScope.launch {
-                KuotaRepository.saveSalaryMonthState(
-                    userId = uid,
-                    monthKey = mk,
-                    entries = entries,
-                    periods = nextPeriods,
-                    holidays = cur.state.holidaysByMonth[mk],
-                    snapshot = snap,
-                )
+                try {
+                    KuotaRepository.saveSalaryMonthState(
+                        userId = uid,
+                        monthKey = mk,
+                        entries = entries,
+                        periods = nextPeriods,
+                        holidays = cur.state.holidaysByMonth[mk],
+                        snapshot = snap,
+                    )
+                } finally {
+                    invoicingLocks.remove(lockKey)
+                }
             }
+        } else {
+            invoicingLocks.remove(lockKey)
         }
     }
 
@@ -806,6 +829,7 @@ class KuotaViewModel : ViewModel() {
 
     fun createSpace(name: String) {
         val cur = _ui.value
+        if (cur.isDemo) return
         val uid = cur.userId ?: return
         viewModelScope.launch {
             val created = KuotaRepository.createSpace(uid, name.trim())
@@ -819,6 +843,7 @@ class KuotaViewModel : ViewModel() {
 
     fun inviteMember(spaceId: String, email: String) {
         val cur = _ui.value
+        if (cur.isDemo) return
         viewModelScope.launch {
             KuotaRepository.inviteSpaceMember(
                 spaceId = spaceId,
@@ -834,6 +859,7 @@ class KuotaViewModel : ViewModel() {
     }
 
     fun respondInvite(inviteId: String, accept: Boolean) {
+        if (_ui.value.isDemo) return
         viewModelScope.launch {
             KuotaRepository.respondSpaceInvite(inviteId, accept)
             refreshFromSupabase()

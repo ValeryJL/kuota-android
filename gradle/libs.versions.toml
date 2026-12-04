@@ -10,7 +10,7 @@ securityCrypto = "1.1.0-alpha06"
 biometric = "1.1.0"
 detekt = "1.23.7"
 junit = "4.13.2"
-kotlinxSerialization = "1.7.3"
+kotlinxSerialization = "1.13.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version = "1.15.0" }

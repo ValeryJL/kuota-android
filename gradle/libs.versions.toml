@@ -8,7 +8,7 @@ supabase = "3.0.3"
 ktor = "3.0.3"
 securityCrypto = "1.1.0-alpha06"
 biometric = "1.1.0"
-detekt = "1.23.7"
+detekt = "1.23.8"
 junit = "4.13.2"
 kotlinxSerialization = "1.7.3"
 

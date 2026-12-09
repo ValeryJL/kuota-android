@@ -696,6 +696,59 @@ class KuotaViewModel : ViewModel() {
                     holidays = s.holidaysByMonth[mk],
                     snapshot = s.salaryHistory[mk],
                 )
+                KuotaRepository.syncMonthlyBalance(uid, s, cur.year, cur.month)
+            }
+        }
+    }
+
+    fun upsertWorkEntry(day: Int, inTime: String, outTime: String) {
+        val cur = _ui.value
+        val mk = Calculations.getMonthKey(cur.year, cur.month)
+        val hours = Calculations.calculateHoursFromTimes(inTime, outTime)
+        if (hours <= 0.0) return
+        val existing = cur.state.workEntriesByMonth[mk].orEmpty()
+        val updated = existing.filterNot { it.day == day } + WorkEntryRecord(
+            id = "w-$mk-$day",
+            day = day,
+            inTime = inTime.trim(),
+            outTime = outTime.trim(),
+            hours = hours,
+        )
+        setMonthWorkEntries(updated.sortedBy { it.day })
+    }
+
+    fun removeWorkEntry(day: Int) {
+        val cur = _ui.value
+        val mk = Calculations.getMonthKey(cur.year, cur.month)
+        val existing = cur.state.workEntriesByMonth[mk].orEmpty()
+        setMonthWorkEntries(existing.filterNot { it.day == day })
+    }
+
+    fun toggleHoliday(day: Int) {
+        val cur = _ui.value
+        val mk = Calculations.getMonthKey(cur.year, cur.month)
+        val currentHols = cur.state.holidaysByMonth[mk] ?: Calculations.getDefaultArgentinaHolidays(cur.month)
+        val nextHols = if (currentHols.contains(day)) currentHols - day else (currentHols + day).sorted()
+        val uid = cur.userId
+        _ui.update { state ->
+            state.copy(
+                state = state.state.copy(
+                    holidaysByMonth = state.state.holidaysByMonth + (mk to nextHols),
+                ),
+            )
+        }
+        if (!cur.isDemo && uid != null) {
+            val s = _ui.value.state
+            viewModelScope.launch {
+                KuotaRepository.saveSalaryMonthState(
+                    userId = uid,
+                    monthKey = mk,
+                    entries = s.workEntriesByMonth[mk].orEmpty(),
+                    periods = s.salaryPeriodsByMonth[mk].orEmpty(),
+                    holidays = nextHols,
+                    snapshot = s.salaryHistory[mk],
+                )
+                KuotaRepository.syncMonthlyBalance(uid, s, cur.year, cur.month)
             }
         }
     }
@@ -769,6 +822,7 @@ class KuotaViewModel : ViewModel() {
                         holidays = cur.state.holidaysByMonth[mk],
                         snapshot = snap,
                     )
+                    KuotaRepository.syncMonthlyBalance(uid, _ui.value.state, cur.year, cur.month)
                 } finally {
                     invoicingLocks.remove(lockKey)
                 }
@@ -794,12 +848,17 @@ class KuotaViewModel : ViewModel() {
             state.copy(state = state.state.copy(incomeItems = state.state.incomeItems + item))
         }
         if (!cur.isDemo && uid != null) {
-            viewModelScope.launch { KuotaRepository.addIncomeItem(uid, item, cur.year, cur.month) }
+            val s = _ui.value.state
+            viewModelScope.launch {
+                KuotaRepository.addIncomeItem(uid, item, cur.year, cur.month)
+                KuotaRepository.syncMonthlyBalance(uid, s, cur.year, cur.month)
+            }
         }
     }
 
     fun deleteIncomeItem(id: String) {
         val cur = _ui.value
+        val uid = cur.userId
         val mk = Calculations.getMonthKey(cur.year, cur.month)
         val target = cur.state.incomeItems.firstOrNull { it.id == id } ?: return
         val startedThisMonth = target.effectiveYear == cur.year && target.effectiveMonth == cur.month
@@ -809,7 +868,11 @@ class KuotaViewModel : ViewModel() {
                 state.copy(state = state.state.copy(incomeItems = state.state.incomeItems.filterNot { it.id == id }))
             }
             if (!cur.isDemo) {
-                viewModelScope.launch { KuotaRepository.endOrDeleteIncomeItem(id, null) }
+                val s = _ui.value.state
+                viewModelScope.launch {
+                    KuotaRepository.endOrDeleteIncomeItem(id, null)
+                    uid?.let { KuotaRepository.syncMonthlyBalance(it, s, cur.year, cur.month) }
+                }
             }
         } else {
             _ui.update { state ->
@@ -822,7 +885,11 @@ class KuotaViewModel : ViewModel() {
                 )
             }
             if (!cur.isDemo) {
-                viewModelScope.launch { KuotaRepository.endOrDeleteIncomeItem(id, mk) }
+                val s = _ui.value.state
+                viewModelScope.launch {
+                    KuotaRepository.endOrDeleteIncomeItem(id, mk)
+                    uid?.let { KuotaRepository.syncMonthlyBalance(it, s, cur.year, cur.month) }
+                }
             }
         }
     }
@@ -888,6 +955,13 @@ class KuotaViewModel : ViewModel() {
 
     fun setSalaryEnabled(enabled: Boolean) {
         updateProfile { it.copy(salaryEnabled = enabled) }
+        val updated = _ui.value
+        val uid = updated.userId
+        if (!updated.isDemo && uid != null) {
+            viewModelScope.launch {
+                KuotaRepository.syncMonthlyBalance(uid, updated.state, updated.year, updated.month)
+            }
+        }
     }
 
     fun setPayPeriod(period: PayPeriodType) {

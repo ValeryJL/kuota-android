@@ -1,12 +1,16 @@
 package com.kuota.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +24,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,12 +45,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kuota.app.data.KuotaRepository
 import com.kuota.app.domain.Calculations
 import com.kuota.app.domain.KuotaState
 import com.kuota.app.domain.MonotributoCategory
 import com.kuota.app.domain.MonotributoHelper
+import java.time.YearMonth
 
 @Composable
 fun SalaryScreen(
@@ -59,18 +67,26 @@ fun SalaryScreen(
     onInvoicePeriod: (Int, Double) -> Unit,
     onAddIncomeItem: (String, String, Double, Int) -> Unit,
     onDeleteIncomeItem: (String) -> Unit,
+    onUpsertWorkEntry: (Int, String, String) -> Unit,
+    onRemoveWorkEntry: (Int) -> Unit,
+    onToggleHoliday: (Int) -> Unit,
 ) {
     val fmt: (Double) -> String = {
         Calculations.formatCurrency(it, state.profile.currency, state.profile.currencyFormat)
     }
     val mk = Calculations.getMonthKey(year, month)
     val entries = state.workEntriesByMonth[mk].orEmpty()
+    val entryByDay = remember(entries) { entries.associateBy { it.day } }
+    val holidays = remember(state.holidaysByMonth, mk, month) {
+        (state.holidaysByMonth[mk] ?: Calculations.getDefaultArgentinaHolidays(month)).toSet()
+    }
     val settlements = state.salaryPeriodsByMonth[mk].orEmpty()
     val q1Amount = KuotaRepository.computeMonthPeriodIncome(state, year, month, 1)
     val q2Amount = KuotaRepository.computeMonthPeriodIncome(state, year, month, 2)
     val activeItems = state.incomeItems.filter { Calculations.isIncomeItemActiveInMonth(it, year, month) }
 
     var showAddItem by remember { mutableStateOf(false) }
+    var editingDay by remember { mutableStateOf<Int?>(null) }
 
     LazyColumn(
         modifier = Modifier
@@ -170,6 +186,95 @@ fun SalaryScreen(
                             Text("Generar días hábiles")
                         }
                     }
+
+                    val ym = remember(year, month) { YearMonth.of(year, month) }
+                    val daysInMonth = ym.lengthOfMonth()
+                    val firstOffset = ym.atDay(1).dayOfWeek.value - 1 // Monday = 0
+                    val totalCells = firstOffset + daysInMonth
+                    val rows = (totalCells + 6) / 7
+                    val weekdays = listOf("L", "M", "M", "J", "V", "S", "D")
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        weekdays.forEach { w ->
+                            Text(
+                                w,
+                                modifier = Modifier.weight(1f),
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KuotaColors.TextMuted,
+                            )
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (r in 0 until rows) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                for (c in 0 until 7) {
+                                    val cellIdx = r * 7 + c
+                                    val day = cellIdx - firstOffset + 1
+                                    if (day < 1 || day > daysInMonth) {
+                                        Box(modifier = Modifier.weight(1f).height(46.dp))
+                                    } else {
+                                        val entry = entryByDay[day]
+                                        val isHoliday = holidays.contains(day)
+                                        val isQ1 = day <= 15
+                                        val bg = when {
+                                            entry != null && isQ1 -> KuotaColors.Emerald.copy(alpha = 0.18f)
+                                            entry != null -> KuotaColors.Sky.copy(alpha = 0.18f)
+                                            isHoliday -> KuotaColors.Amber.copy(alpha = 0.14f)
+                                            else -> KuotaColors.BgPrimary
+                                        }
+                                        val borderColor = when {
+                                            entry != null && isQ1 -> KuotaColors.Emerald.copy(alpha = 0.5f)
+                                            entry != null -> KuotaColors.Sky.copy(alpha = 0.5f)
+                                            isHoliday -> KuotaColors.Amber.copy(alpha = 0.5f)
+                                            else -> Color.White.copy(alpha = 0.06f)
+                                        }
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(46.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(bg)
+                                                .border(1.dp, borderColor, RoundedCornerShape(8.dp))
+                                                .clickable { editingDay = day }
+                                                .padding(2.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center,
+                                        ) {
+                                            Text(
+                                                "$day",
+                                                fontSize = 12.sp,
+                                                fontWeight = if (entry != null) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isHoliday && entry == null) KuotaColors.Amber else KuotaColors.TextPrimary,
+                                            )
+                                            if (entry != null) {
+                                                val hLabel = if (entry.hours % 1.0 == 0.0) "${entry.hours.toInt()}h" else "${entry.hours}h"
+                                                Text(
+                                                    hLabel,
+                                                    fontSize = 10.sp,
+                                                    color = if (isQ1) KuotaColors.Emerald else KuotaColors.Sky,
+                                                )
+                                            } else if (isHoliday) {
+                                                Text("Fer.", fontSize = 9.sp, color = KuotaColors.Amber)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        "Tocá cualquier día para cargar/editar horas o marcar feriado.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KuotaColors.TextMuted,
+                    )
                 }
             }
         }
@@ -285,6 +390,69 @@ fun SalaryScreen(
                 }) { Text("Guardar") }
             },
             dismissButton = { TextButton(onClick = { showAddItem = false }) { Text("Cancelar") } },
+        )
+    }
+
+    editingDay?.let { day ->
+        val existing = entryByDay[day]
+        var inTime by remember(day) { mutableStateOf(existing?.inTime ?: state.profile.defaultStartTime) }
+        var outTime by remember(day) { mutableStateOf(existing?.outTime ?: state.profile.defaultEndTime) }
+        val isHol = holidays.contains(day)
+        val previewHours = Calculations.calculateHoursFromTimes(inTime, outTime)
+
+        AlertDialog(
+            onDismissRequest = { editingDay = null },
+            containerColor = KuotaColors.SurfaceCard,
+            title = { Text("Día $day/$month/$year", color = KuotaColors.TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = inTime,
+                            onValueChange = { inTime = it },
+                            label = { Text("Entrada") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = outTime,
+                            onValueChange = { outTime = it },
+                            label = { Text("Salida") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Text(
+                        if (previewHours > 0) "Horas calculadas: $previewHours hs" else "Formato esperado HH:MM (ej. 07:00)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (previewHours > 0) KuotaColors.Emerald else KuotaColors.Rose,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable { onToggleHoliday(day) },
+                    ) {
+                        Checkbox(checked = isHol, onCheckedChange = { onToggleHoliday(day) })
+                        Text("Marcar como feriado", color = KuotaColors.TextPrimary, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (existing != null) {
+                        TextButton(onClick = {
+                            onRemoveWorkEntry(day)
+                            editingDay = null
+                        }) { Text("Quitar", color = KuotaColors.Rose) }
+                    }
+                    TextButton(onClick = {
+                        if (previewHours > 0) {
+                            onUpsertWorkEntry(day, inTime, outTime)
+                            editingDay = null
+                        }
+                    }) { Text("Guardar") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { editingDay = null }) { Text("Cerrar") } },
         )
     }
 }

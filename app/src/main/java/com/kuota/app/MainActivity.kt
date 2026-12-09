@@ -252,6 +252,9 @@ private fun KuotaAppShell(vm: KuotaViewModel) {
                     onInvoicePeriod = vm::invoicePeriod,
                     onAddIncomeItem = vm::addIncomeItem,
                     onDeleteIncomeItem = vm::deleteIncomeItem,
+                    onUpsertWorkEntry = vm::upsertWorkEntry,
+                    onRemoveWorkEntry = vm::removeWorkEntry,
+                    onToggleHoliday = vm::toggleHoliday,
                 )
                 AppTab.ANALYTICS -> AnalyticsScreen(
                     year = ui.year,

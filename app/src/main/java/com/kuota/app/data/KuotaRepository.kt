@@ -587,6 +587,44 @@ object KuotaRepository {
         }
     }
 
+    suspend fun syncMonthlyBalance(
+        userId: String,
+        state: KuotaState,
+        year: Int,
+        month: Int,
+    ) {
+        val sharedSpace = state.spaces.firstOrNull { it.spaceType != "personal" } ?: return
+        val q1 = if (state.profile.salaryEnabled) computeMonthPeriodIncome(state, year, month, 1) else 0.0
+        val q2 = if (state.profile.salaryEnabled) computeMonthPeriodIncome(state, year, month, 2) else 0.0
+        val total = q1 + q2
+        runCatching {
+            if (!state.profile.salaryEnabled || total <= 0.0) {
+                db.from("monthly_balances").delete {
+                    filter {
+                        eq("user_id", userId)
+                        eq("year", year)
+                        eq("month", month)
+                    }
+                }
+            } else {
+                db.from("monthly_balances").upsert(
+                    MonthlyBalanceDto(
+                        userId = userId,
+                        year = year,
+                        month = month,
+                        expectedSalary = total,
+                        q1Income = q1,
+                        q2Income = q2,
+                        extrasIncome = 0.0,
+                        spaceId = sharedSpace.id,
+                    ),
+                ) {
+                    onConflict = "user_id,year,month"
+                }
+            }
+        }
+    }
+
     suspend fun addIncomeItem(userId: String, item: IncomeItemRecord, year: Int, month: Int) {
         runCatching {
             db.from("income_items").insert(
@@ -722,6 +760,7 @@ object KuotaRepository {
         targetMonth: Int,
         periodIdx: Int,
     ): Double {
+        if (!state.profile.salaryEnabled) return 0.0
         val key = Calculations.getMonthKey(targetYear, targetMonth)
         val settlements = state.salaryPeriodsByMonth[key].orEmpty()
         val settlement = settlements.firstOrNull { it.periodIndex == periodIdx }
@@ -731,7 +770,6 @@ object KuotaRepository {
         }
 
         val entries = state.workEntriesByMonth[key].orEmpty()
-        if (!state.profile.salaryEnabled && entries.isEmpty()) return 0.0
 
         val dailyHours = Calculations.calculateHoursFromTimes(
             state.profile.defaultStartTime,

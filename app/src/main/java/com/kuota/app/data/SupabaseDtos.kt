@@ -182,5 +182,8 @@ data class MonthlyBalanceDto(
     val month: Int,
     @SerialName("expected_salary") val expectedSalary: Double? = null,
     @SerialName("actual_salary_override") val actualSalaryOverride: Double? = null,
+    @SerialName("q1_income") val q1Income: Double = 0.0,
+    @SerialName("q2_income") val q2Income: Double = 0.0,
+    @SerialName("extras_income") val extrasIncome: Double = 0.0,
     @SerialName("space_id") val spaceId: String? = null,
 )

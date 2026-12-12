@@ -218,6 +218,8 @@ private fun KuotaAppShell(vm: KuotaViewModel) {
                     month = ui.month,
                     state = ui.state,
                     onSetCarryOver = vm::setCarryOverOverride,
+                    isRefreshing = ui.isLoading,
+                    onRefresh = vm::refreshFromSupabase,
                 )
                 AppTab.PAYMENTS -> PaymentsScreen(
                     year = ui.year,

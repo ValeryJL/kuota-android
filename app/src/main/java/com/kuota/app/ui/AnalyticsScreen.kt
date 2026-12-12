@@ -1,6 +1,7 @@
 package com.kuota.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,12 +12,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,11 +45,20 @@ fun AnalyticsScreen(
         Calculations.formatCurrency(it, state.profile.currency, state.profile.currencyFormat)
     }
 
+    var selectedSpaceId by remember { mutableStateOf<String?>(null) }
+    val filteredPlans = if (selectedSpaceId == null) {
+        state.plans
+    } else {
+        state.plans.filter { it.spaceId == selectedSpaceId }
+    }
+    val filteredPlanIds = filteredPlans.map { it.id }.toSet()
+
     // 1. Current month breakdown by card
     val sliceMap = linkedMapOf<String, Pair<String, Double>>()
     for (inst in state.installments) {
         if (inst.year != year || inst.month != month) continue
-        val plan = state.plans.firstOrNull { it.id == inst.planId }
+        if (inst.planId !in filteredPlanIds) continue
+        val plan = filteredPlans.firstOrNull { it.id == inst.planId }
         if (plan?.kind == ExpenseKind.FIXED) continue
         val card = inst.paymentMethodId?.let { id -> state.cards.firstOrNull { it.id == id } }
         val key = card?.id ?: "no-card"
@@ -50,7 +66,7 @@ fun AnalyticsScreen(
         val prev = sliceMap[key]?.second ?: 0.0
         sliceMap[key] = label to (prev + inst.amount)
     }
-    for (plan in state.plans) {
+    for (plan in filteredPlans) {
         if (!Calculations.isFixedPlanActiveInMonth(plan, year, month)) continue
         val amt = Calculations.resolveFixedAmountForMonth(
             plan,
@@ -74,7 +90,7 @@ fun AnalyticsScreen(
         val y = d.year
         val m = d.monthValue
         var instSum = 0.0
-        for (p in state.plans) {
+        for (p in filteredPlans) {
             if (p.kind != ExpenseKind.INSTALLMENTS) continue
             val startTotal = p.startYear * 12 + p.startMonth
             val targetTotal = y * 12 + m
@@ -84,7 +100,7 @@ fun AnalyticsScreen(
             }
         }
         var fixedSum = 0.0
-        for (p in state.plans) {
+        for (p in filteredPlans) {
             if (!Calculations.isFixedPlanActiveInMonth(p, y, m)) continue
             fixedSum += Calculations.resolveFixedAmountForMonth(
                 p,
@@ -106,6 +122,30 @@ fun AnalyticsScreen(
     ) {
         item {
             Text("Analítica", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = KuotaColors.TextPrimary)
+        }
+
+        if (state.spaces.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = selectedSpaceId == null,
+                        onClick = { selectedSpaceId = null },
+                        label = { Text("Todos") },
+                    )
+                    state.spaces.forEach { space ->
+                        FilterChip(
+                            selected = selectedSpaceId == space.id,
+                            onClick = { selectedSpaceId = space.id },
+                            label = { Text(space.name) },
+                        )
+                    }
+                }
+            }
         }
 
         item {

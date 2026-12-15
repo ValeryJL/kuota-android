@@ -3,7 +3,7 @@ name: CI/CD Android (Kuota)
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   push:
     branches: [main]
     tags: ['v*']
@@ -21,11 +21,11 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '9.4.1'
 
       - name: Run Detekt, Lint & Unit Tests
-        run: gradle detekt lintDebug testDebugUnitTest
+        run: |
+          chmod +x gradlew
+          ./gradlew detekt lintDebug testDebugUnitTest
 
       - name: Vulnerability Scan (Trivy)
         uses: aquasecurity/trivy-action@v0.36.0
@@ -50,8 +50,6 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: '9.4.1'
 
       - name: Decode Release Keystore
         env:
@@ -68,7 +66,9 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           VERSION_NAME: ${{ github.ref_name }}
-        run: gradle assembleRelease bundleRelease
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease bundleRelease
 
       - name: Verify APK Signature & Generate SHA-256 Checksums
         run: |

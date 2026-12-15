@@ -1,22 +1,29 @@
-# Cómo contribuir a Kuota Android
+# Contributing to Kuota Android
 
-¡Gracias por colaborar con **Kuota Android**!
+Thank you for contributing to **Kuota Android**!
 
-## Desarrollo rápido sin Supabase (Modo Demo)
+## Quick Development Without Supabase (Demo Mode)
 
-No necesitás configurar credenciales reales de Supabase para probar cambios de UI o lógica:
+You do not need real Supabase credentials to test UI or business-logic changes:
 
-- Compilá e instalá el APK debug (`assembleDebug`) y en la pantalla inicial tocá **"Entrar en Modo Demo"** para usar datos de ejemplo locales.
-- Si además querés conectar tu propio Supabase, recién ahí configurá `SUPABASE_URL` y `SUPABASE_ANON_KEY` en `local.properties` (ignorado por Git).
+1. Build and install the debug APK (`./gradlew assembleDebug` on macOS/Linux or `.\gradlew.bat assembleDebug` on Windows).
+2. On the initial `AuthScreen`, tap **"Probar en modo Demo"** to explore the app with local sample data (end-user UI copy remains in Spanish).
+3. If you want to connect your own Supabase project, set `SUPABASE_URL` and `SUPABASE_ANON_KEY` in `local.properties` (ignored by Git).
 
-## Flujo de trabajo
+## Workflow
 
-1. Hacé un fork y creá tu rama desde `dev`:
+1. Fork the repository and create a branch from `dev`:
    ```bash
-   git checkout -b feat/mi-mejora dev
+   git checkout -b feat/my-improvement dev
    ```
-2. Ejecutá los checks antes de abrir el PR:
+2. Run all checks locally using the Gradle Wrapper before opening a Pull Request:
+   ```bash
+   # macOS / Linux
+   ./gradlew detekt lintDebug testDebugUnitTest assembleDebug
+   ```
    ```powershell
-   .\gradlew detekt lintDebug testDebugUnitTest assembleDebug
+   # Windows (PowerShell)
+   .\gradlew.bat detekt lintDebug testDebugUnitTest assembleDebug
    ```
-3. Abrí un Pull Request hacia `dev`. Nunca subas archivos `.jks`, `keystore.local.txt` ni `local.properties`.
+3. Open a Pull Request targeting `dev` (or `main` when promoting validated changes). Both `dev` and `main` run the full CI suite (Detekt, Android Lint, unit tests, and Trivy vulnerability scan) on pushes and pull requests; `main` requires an approving review before merge, and signed APK/AAB releases are built only on `v*` tags.
+4. Never commit `.jks` files, `keystore.local.txt`, or `local.properties`.

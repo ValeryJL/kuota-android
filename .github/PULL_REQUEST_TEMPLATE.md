@@ -1,6 +1,6 @@
-## Descripción
-<!-- Resumí los cambios realizados en Android -->
+## Description
+<!-- Summarize the Android changes and rationale -->
 
 ## Checklist
-- [ ] `detekt`, `lintDebug` y `testDebugUnitTest` pasan sin errores
-- [ ] Sin credenciales, keystores ni `local.properties` en el commit
+- [ ] `./gradlew detekt lintDebug testDebugUnitTest` passes without errors
+- [ ] No credentials, keystores, or `local.properties` included in the commit

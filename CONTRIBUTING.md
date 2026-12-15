@@ -25,5 +25,5 @@ You do not need real Supabase credentials to test UI or business-logic changes:
    # Windows (PowerShell)
    .\gradlew.bat detekt lintDebug testDebugUnitTest assembleDebug
    ```
-3. Open a Pull Request targeting `dev` (or `main` when promoting validated changes). Both `dev` and `main` run the full CI suite (Detekt, Android Lint, unit tests, and Trivy vulnerability scan) on pull requests; `main` requires an approving review before merge.
+3. Open a Pull Request targeting `dev` (or `main` when promoting validated changes). Both `dev` and `main` run the full CI suite (Detekt, Android Lint, unit tests, and Trivy vulnerability scan) on pushes and pull requests; `main` requires an approving review before merge, and signed APK/AAB releases are built only on `v*` tags.
 4. Never commit `.jks` files, `keystore.local.txt`, or `local.properties`.

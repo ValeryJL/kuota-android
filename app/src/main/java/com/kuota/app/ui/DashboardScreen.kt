@@ -71,17 +71,35 @@ fun DashboardScreen(
     }
 
     val prevYm = LocalDate.of(year, month, 1).minusMonths(1)
+    val monthKey = Calculations.getMonthKey(year, month)
     val lastPeriodIdx = when (state.profile.payPeriod.value) {
         "monthly" -> 1
         "weekly" -> 4
         else -> 2
     }
-    val prevMonthQ2 = KuotaRepository.computeMonthPeriodIncome(state, prevYm.year, prevYm.monthValue, lastPeriodIdx)
-    val currentQ1 = if (state.profile.payPeriod.value == "monthly") 0.0
-    else KuotaRepository.computeMonthPeriodIncome(state, year, month, 1)
-    val currentQ2 = if (state.profile.payPeriod.value == "monthly") 0.0
-    else KuotaRepository.computeMonthPeriodIncome(state, year, month, 2)
-    val extrasAndShared = state.sharedSpaceIncome
+    val ownPrevMonthQ2 = KuotaRepository.computeMonthPeriodIncome(state, prevYm.year, prevYm.monthValue, lastPeriodIdx)
+    val ownCurrentQ1 = if (state.profile.payPeriod.value == "monthly") {
+        0.0
+    } else {
+        KuotaRepository.computeMonthPeriodIncome(state, year, month, 1)
+    }
+    val ownCurrentQ2 = if (state.profile.payPeriod.value == "monthly") {
+        0.0
+    } else {
+        KuotaRepository.computeMonthPeriodIncome(state, year, month, 2)
+    }
+    val sideJobsSummary = Calculations.summarizeSideJobsForMonth(
+        entries = state.sideJobEntries,
+        targetMonthKey = monthKey,
+        profileCurrency = state.profile.currency,
+    )
+    val prevMonthQ2 = ownPrevMonthQ2 + state.sharedPrevMonthQ2Income
+    val currentQ1 = ownCurrentQ1 + state.sharedCurrentMonthQ1Income
+    val currentQ2 = ownCurrentQ2 + state.sharedCurrentMonthQ2Income
+    val wave1Extras = sideJobsSummary.profileCurrency.collectedWave1 + state.sharedExtrasWave1Income
+    val wave2Extras = sideJobsSummary.profileCurrency.collectedWave2 + state.sharedExtrasWave2Income
+    val extrasAndShared = wave1Extras + wave2Extras
+    val pendingExtras = sideJobsSummary.profileCurrency.pending
 
     val effectivePrevRemainder = state.profile.carryOverOverride ?: 0.0
     val availableWithoutQ2 = prevMonthQ2 + currentQ1 + effectivePrevRemainder + extrasAndShared
@@ -166,12 +184,12 @@ fun DashboardScreen(
 
     val wave1Total = wave1Cards.sumOf { it.total } + wave1NoCard.sumOf { it.total }
     val wave1Pending = wave1Total - (wave1Cards.sumOf { it.paid } + wave1NoCard.sumOf { it.paid })
-    val wave1Income = prevMonthQ2 + effectivePrevRemainder
+    val wave1Income = prevMonthQ2 + effectivePrevRemainder + wave1Extras
     val wave1PostBalance = wave1Income - wave1Total
 
     val wave2Total = wave2Cards.sumOf { it.total } + wave2NoCard.sumOf { it.total }
     val wave2Pending = wave2Total - (wave2Cards.sumOf { it.paid } + wave2NoCard.sumOf { it.paid })
-    val wave2Available = wave1PostBalance + currentQ1 + extrasAndShared
+    val wave2Available = wave1PostBalance + currentQ1 + wave2Extras
     val wave2EndBalance = wave2Available - wave2Total
 
     var editingCarryOver by remember { mutableStateOf(false) }
@@ -197,12 +215,32 @@ fun DashboardScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val availableSubtitle = buildString {
+                    append("Q2 ant: ${fmt(prevMonthQ2)}\nQ1 act: ${fmt(currentQ1)}")
+                    if (extrasAndShared > 0.0) {
+                        append("\nExtras: ${fmt(extrasAndShared)}")
+                    }
+                    if (pendingExtras > 0.0) {
+                        append("\nPend. cobro: ${fmt(pendingExtras)}")
+                    }
+                    sideJobsSummary.foreignCurrencies.forEach { fx ->
+                        val fxFmt: (Double) -> String = {
+                            Calculations.formatCurrency(it, fx.currency, state.profile.currencyFormat)
+                        }
+                        append("\n${fx.currency}: ")
+                        val parts = buildList {
+                            if (fx.totals.collected > 0.0) add("Cob. ${fxFmt(fx.totals.collected)}")
+                            if (fx.totals.pending > 0.0) add("Pend. ${fxFmt(fx.totals.pending)}")
+                        }
+                        append(parts.joinToString(" · "))
+                    }
+                }
                 KpiCard(
                     modifier = Modifier.weight(1f),
                     title = "Disponible (sin Q2)",
                     value = fmt(availableWithoutQ2),
                     valueColor = KuotaColors.Emerald,
-                    subtitle = "Q2 ant: ${fmt(prevMonthQ2)}\nQ1 act: ${fmt(currentQ1)}",
+                    subtitle = availableSubtitle,
                 )
                 KpiCard(
                     modifier = Modifier.weight(1f),

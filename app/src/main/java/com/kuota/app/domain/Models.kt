@@ -189,12 +189,31 @@ data class SalaryMonthSnapshot(
     val closedAt: String = "",
 )
 
+enum class SideJobPayFrequency(val value: String) {
+    PER_ENTRY("per_entry"),
+    WEEKLY("weekly"),
+    BIWEEKLY("biweekly"),
+    MONTHLY("monthly");
+
+    companion object {
+        fun fromValue(raw: String?): SideJobPayFrequency =
+            entries.firstOrNull { it.value == raw } ?: PER_ENTRY
+    }
+}
+
 data class SideJobRecord(
     val id: String,
     val name: String,
     val client: String = "",
     val rateType: String = "fixed",
     val defaultRate: Double = 0.0,
+    val payFrequency: SideJobPayFrequency = SideJobPayFrequency.PER_ENTRY,
+    val payDay1: Int? = null,
+    val payDay2: Int? = null,
+    val payWeekday: Int? = null, // 0 = Sunday .. 6 = Saturday
+    val payInArrears: Boolean = true,
+    val currency: String = "ARS",
+    val isActive: Boolean = true,
 )
 
 data class SideJobEntryRecord(
@@ -209,6 +228,7 @@ data class SideJobEntryRecord(
     val collected: Boolean = false,
     val collectedAt: String? = null,
     val entryDate: String = "",
+    val expectedPayDate: String? = null,
     val notes: String = "",
 )
 
@@ -289,6 +309,12 @@ object MonotributoHelper {
 data class KuotaState(
     val profile: UserProfileSettings = UserProfileSettings(),
     val sharedSpaceIncome: Double = 0.0,
+    val sharedPrevMonthQ2Income: Double = 0.0,
+    val sharedCurrentMonthQ1Income: Double = 0.0,
+    val sharedCurrentMonthQ2Income: Double = 0.0,
+    val sharedExtrasIncome: Double = 0.0,
+    val sharedExtrasWave1Income: Double = 0.0,
+    val sharedExtrasWave2Income: Double = 0.0,
     val spaces: List<PaymentSpaceRecord> = emptyList(),
     val cards: List<CardRecord> = emptyList(),
     val paymentDates: List<PaymentDateConfig> = emptyList(),

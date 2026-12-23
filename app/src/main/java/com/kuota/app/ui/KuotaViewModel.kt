@@ -211,6 +211,12 @@ class KuotaViewModel : ViewModel() {
                     state = cur.state.copy(
                         profile = loaded.profile,
                         sharedSpaceIncome = loaded.sharedSpaceIncome,
+                        sharedPrevMonthQ2Income = loaded.sharedPrevMonthQ2Income,
+                        sharedCurrentMonthQ1Income = loaded.sharedCurrentMonthQ1Income,
+                        sharedCurrentMonthQ2Income = loaded.sharedCurrentMonthQ2Income,
+                        sharedExtrasIncome = loaded.sharedExtrasIncome,
+                        sharedExtrasWave1Income = loaded.sharedExtrasWave1Income,
+                        sharedExtrasWave2Income = loaded.sharedExtrasWave2Income,
                         spaces = loaded.spaces,
                         cards = loaded.cards,
                         paymentDates = loaded.paymentDates,

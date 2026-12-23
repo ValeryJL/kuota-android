@@ -151,6 +151,13 @@ data class SideJobDto(
     val client: String? = null,
     @SerialName("rate_type") val rateType: String? = null,
     @SerialName("default_rate") val defaultRate: Double? = null,
+    @SerialName("pay_frequency") val payFrequency: String? = null,
+    @SerialName("pay_day_1") val payDay1: Int? = null,
+    @SerialName("pay_day_2") val payDay2: Int? = null,
+    @SerialName("pay_weekday") val payWeekday: Int? = null,
+    @SerialName("pay_in_arrears") val payInArrears: Boolean? = null,
+    val currency: String? = null,
+    @SerialName("is_active") val isActive: Boolean? = null,
 )
 
 @Serializable
@@ -159,8 +166,13 @@ data class SideJobEntryDto(
     @SerialName("side_job_id") val sideJobId: String,
     @SerialName("user_id") val userId: String? = null,
     @SerialName("entry_date") val entryDate: String = "",
+    @SerialName("expected_pay_date") val expectedPayDate: String? = null,
     val hours: Double? = null,
     val amount: Double = 0.0,
+    val description: String? = null,
+    val currency: String? = null,
+    val collected: Boolean? = null,
+    @SerialName("collected_at") val collectedAt: String? = null,
     val notes: String? = null,
 )
 
@@ -185,5 +197,7 @@ data class MonthlyBalanceDto(
     @SerialName("q1_income") val q1Income: Double = 0.0,
     @SerialName("q2_income") val q2Income: Double = 0.0,
     @SerialName("extras_income") val extrasIncome: Double = 0.0,
+    @SerialName("extras_wave1_income") val extrasWave1Income: Double = 0.0,
+    @SerialName("extras_wave2_income") val extrasWave2Income: Double = 0.0,
     @SerialName("space_id") val spaceId: String? = null,
 )

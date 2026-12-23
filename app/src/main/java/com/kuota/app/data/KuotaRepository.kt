@@ -23,6 +23,7 @@ import com.kuota.app.domain.PaymentSpaceRecord
 import com.kuota.app.domain.SalaryMonthSnapshot
 import com.kuota.app.domain.SalaryPeriodSettlement
 import com.kuota.app.domain.SideJobEntryRecord
+import com.kuota.app.domain.SideJobPayFrequency
 import com.kuota.app.domain.SideJobRecord
 import com.kuota.app.domain.SpaceInviteMemberRecord
 import com.kuota.app.domain.UserProfileSettings
@@ -122,8 +123,6 @@ object KuotaRepository {
             runCatching {
                 db.from("monthly_balances").select {
                     filter {
-                        eq("year", year)
-                        eq("month", month)
                         neq("user_id", userId)
                     }
                 }.decodeList<MonthlyBalanceDto>()
@@ -281,30 +280,8 @@ object KuotaRepository {
             }
         }
 
-        val sideJobs = sideJobsDef.await().map {
-            SideJobRecord(
-                id = it.id,
-                name = it.name,
-                client = it.client.orEmpty(),
-                rateType = it.rateType ?: "fixed",
-                defaultRate = it.defaultRate ?: 0.0,
-            )
-        }
-
-        val sideJobEntries = sideJobEntriesDef.await().map { e ->
-            val hrs = e.hours ?: 0.0
-            SideJobEntryRecord(
-                id = e.id,
-                sideJobId = e.sideJobId,
-                description = e.notes?.takeIf { it.isNotBlank() } ?: "Trabajo aparte",
-                rateType = if (hrs > 0.0) "hourly" else "fixed",
-                hours = hrs,
-                hourlyRate = if (hrs > 0.0) e.amount / hrs else 0.0,
-                amount = e.amount,
-                entryDate = e.entryDate,
-                notes = e.notes.orEmpty(),
-            )
-        }
+        val sideJobs = sideJobsDef.await().map(::mapSideJobDto)
+        val sideJobEntries = sideJobEntriesDef.await().map(::mapSideJobEntryDto)
 
         val members = invitesDef.await()
             .filter { it.status != "declined" }
@@ -320,11 +297,17 @@ object KuotaRepository {
                 )
             }
 
-        val sharedIncome = sharedBalDef.await().sumOf { it.actualSalaryOverride ?: it.expectedSalary ?: 0.0 }
+        val sharedSummary = aggregateSharedMonthlyBalances(sharedBalDef.await(), year, month)
 
         LoadedKuotaData(
             profile = profile,
-            sharedSpaceIncome = sharedIncome,
+            sharedSpaceIncome = sharedSummary.totalSpaceIncome,
+            sharedPrevMonthQ2Income = sharedSummary.prevMonthQ2,
+            sharedCurrentMonthQ1Income = sharedSummary.currentMonthQ1,
+            sharedCurrentMonthQ2Income = sharedSummary.currentMonthQ2,
+            sharedExtrasIncome = sharedSummary.extrasTotal,
+            sharedExtrasWave1Income = sharedSummary.extrasWave1,
+            sharedExtrasWave2Income = sharedSummary.extrasWave2,
             spaces = spaces,
             cards = cards,
             paymentDates = paymentDates,
@@ -594,11 +577,35 @@ object KuotaRepository {
         month: Int,
     ) {
         val sharedSpace = state.spaces.firstOrNull { it.spaceType != "personal" } ?: return
-        val q1 = if (state.profile.salaryEnabled) computeMonthPeriodIncome(state, year, month, 1) else 0.0
-        val q2 = if (state.profile.salaryEnabled) computeMonthPeriodIncome(state, year, month, 2) else 0.0
-        val total = q1 + q2
+        val monthKey = Calculations.getMonthKey(year, month)
+        val sideJobsSummary = Calculations.summarizeSideJobsForMonth(
+            entries = state.sideJobEntries,
+            targetMonthKey = monthKey,
+            profileCurrency = state.profile.currency,
+        )
+        val extrasIncome = sideJobsSummary.profileCurrency.collected
+        val extrasWave1 = sideJobsSummary.profileCurrency.collectedWave1
+        val extrasWave2 = sideJobsSummary.profileCurrency.collectedWave2
+        val q1 = if (state.profile.salaryEnabled && state.profile.payPeriod != PayPeriodType.MONTHLY) {
+            computeMonthPeriodIncome(state, year, month, 1)
+        } else {
+            0.0
+        }
+        val q2 = if (state.profile.salaryEnabled && state.profile.payPeriod != PayPeriodType.MONTHLY) {
+            computeMonthPeriodIncome(state, year, month, 2)
+        } else {
+            0.0
+        }
+        val monthlySalary = if (state.profile.salaryEnabled && state.profile.payPeriod == PayPeriodType.MONTHLY) {
+            val prevYm = java.time.LocalDate.of(year, month, 1).minusMonths(1)
+            computeMonthPeriodIncome(state, prevYm.year, prevYm.monthValue, 1)
+        } else {
+            q1 + q2
+        }
+        val total = monthlySalary + extrasIncome
+        val shouldSync = (state.profile.salaryEnabled && total > 0.0) || extrasIncome > 0.0
         runCatching {
-            if (!state.profile.salaryEnabled || total <= 0.0) {
+            if (!shouldSync) {
                 db.from("monthly_balances").delete {
                     filter {
                         eq("user_id", userId)
@@ -615,7 +622,9 @@ object KuotaRepository {
                         expectedSalary = total,
                         q1Income = q1,
                         q2Income = q2,
-                        extrasIncome = 0.0,
+                        extrasIncome = extrasIncome,
+                        extrasWave1Income = extrasWave1,
+                        extrasWave2Income = extrasWave2,
                         spaceId = sharedSpace.id,
                     ),
                 ) {
@@ -868,9 +877,113 @@ object KuotaRepository {
     }
 }
 
+private fun mapSideJobDto(dto: SideJobDto): SideJobRecord = SideJobRecord(
+    id = dto.id,
+    name = dto.name,
+    client = dto.client.orEmpty(),
+    rateType = dto.rateType ?: "fixed",
+    defaultRate = dto.defaultRate ?: 0.0,
+    payFrequency = SideJobPayFrequency.fromValue(dto.payFrequency),
+    payDay1 = dto.payDay1,
+    payDay2 = dto.payDay2,
+    payWeekday = dto.payWeekday,
+    payInArrears = dto.payInArrears ?: true,
+    currency = if (dto.currency == "USD") "USD" else "ARS",
+    isActive = dto.isActive ?: true,
+)
+
+private fun mapSideJobEntryDto(dto: SideJobEntryDto): SideJobEntryRecord {
+    val hrs = dto.hours ?: 0.0
+    val resolvedDesc = dto.description?.takeIf { it.isNotBlank() }
+        ?: dto.notes?.takeIf { it.isNotBlank() }
+        ?: "Trabajo aparte"
+    return SideJobEntryRecord(
+        id = dto.id,
+        sideJobId = dto.sideJobId,
+        description = resolvedDesc,
+        rateType = if (hrs > 0.0) "hourly" else "fixed",
+        hours = hrs,
+        hourlyRate = if (hrs > 0.0) dto.amount / hrs else 0.0,
+        amount = dto.amount,
+        currency = if (dto.currency == "USD") "USD" else "ARS",
+        collected = dto.collected ?: false,
+        collectedAt = dto.collectedAt,
+        entryDate = dto.entryDate,
+        expectedPayDate = dto.expectedPayDate,
+        notes = dto.notes.orEmpty(),
+    )
+}
+
+data class SharedBalancesSummary(
+    val totalSpaceIncome: Double = 0.0,
+    val prevMonthQ2: Double = 0.0,
+    val currentMonthQ1: Double = 0.0,
+    val currentMonthQ2: Double = 0.0,
+    val extrasTotal: Double = 0.0,
+    val extrasWave1: Double = 0.0,
+    val extrasWave2: Double = 0.0,
+)
+
+private fun aggregateSharedMonthlyBalances(
+    rows: List<MonthlyBalanceDto>,
+    year: Int,
+    month: Int,
+): SharedBalancesSummary {
+    val prevYm = java.time.LocalDate.of(year, month, 1).minusMonths(1)
+    var q1Sum = 0.0
+    var q2Sum = 0.0
+    var extrasSum = 0.0
+    var extrasWave1Sum = 0.0
+    var extrasWave2Sum = 0.0
+    var prevQ2Sum = 0.0
+
+    for (row in rows) {
+        val q1 = row.q1Income
+        val q2 = row.q2Income
+        val extras = row.extrasIncome
+        val w1Raw = row.extrasWave1Income
+        val w2Raw = row.extrasWave2Income
+        val fallback = row.actualSalaryOverride ?: row.expectedSalary ?: 0.0
+
+        val hasWaveSplit = w1Raw > 0.0 || w2Raw > 0.0
+        val totalExtrasRow = if (extras > 0.0) extras else w1Raw + w2Raw
+        val rowWave1 = w1Raw
+        val rowWave2 = if (hasWaveSplit) w2Raw else totalExtrasRow
+        val effectiveFallback = if (q1 == 0.0 && q2 == 0.0 && totalExtrasRow == 0.0) fallback else 0.0
+        val rowExtrasTotal = totalExtrasRow + effectiveFallback
+        val rowWave2Total = rowWave2 + effectiveFallback
+
+        if (row.year == year && row.month == month) {
+            q1Sum += q1
+            q2Sum += q2
+            extrasSum += rowExtrasTotal
+            extrasWave1Sum += rowWave1
+            extrasWave2Sum += rowWave2Total
+        } else if (row.year == prevYm.year && row.month == prevYm.monthValue) {
+            prevQ2Sum += if (q2 > 0.0) q2 else effectiveFallback
+        }
+    }
+
+    return SharedBalancesSummary(
+        totalSpaceIncome = q1Sum + q2Sum + extrasSum,
+        prevMonthQ2 = prevQ2Sum,
+        currentMonthQ1 = q1Sum,
+        currentMonthQ2 = q2Sum,
+        extrasTotal = extrasSum,
+        extrasWave1 = extrasWave1Sum,
+        extrasWave2 = extrasWave2Sum,
+    )
+}
+
 data class LoadedKuotaData(
     val profile: UserProfileSettings,
     val sharedSpaceIncome: Double,
+    val sharedPrevMonthQ2Income: Double = 0.0,
+    val sharedCurrentMonthQ1Income: Double = 0.0,
+    val sharedCurrentMonthQ2Income: Double = 0.0,
+    val sharedExtrasIncome: Double = 0.0,
+    val sharedExtrasWave1Income: Double = 0.0,
+    val sharedExtrasWave2Income: Double = 0.0,
     val spaces: List<PaymentSpaceRecord>,
     val cards: List<CardRecord>,
     val paymentDates: List<PaymentDateConfig>,

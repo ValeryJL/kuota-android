@@ -56,6 +56,27 @@ data class SalaryCalculationResult(
     val grandTotal: Double,
 )
 
+data class CurrencySideJobTotals(
+    val collected: Double = 0.0,
+    val pending: Double = 0.0,
+    val collectedWave1: Double = 0.0,
+    val collectedWave2: Double = 0.0,
+    val pendingWave1: Double = 0.0,
+    val pendingWave2: Double = 0.0,
+    val total: Double = 0.0,
+)
+
+data class ForeignCurrencySideJobTotals(
+    val currency: String,
+    val totals: CurrencySideJobTotals,
+)
+
+data class SideJobsMonthSummary(
+    val profileCurrency: CurrencySideJobTotals,
+    val byCurrency: Map<String, CurrencySideJobTotals>,
+    val foreignCurrencies: List<ForeignCurrencySideJobTotals>,
+)
+
 object Calculations {
     private val monthNames = listOf(
         "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -320,5 +341,128 @@ object Calculations {
         fmt.minimumFractionDigits = 2
         fmt.maximumFractionDigits = 2
         return fmt.format(amount)
+    }
+
+    private fun parseIsoDateOrNull(iso: String?): LocalDate? {
+        val trimmed = iso?.trim().orEmpty()
+        if (trimmed.length < 10) return null
+        return runCatching { LocalDate.parse(trimmed.substring(0, 10)) }.getOrNull()
+    }
+
+    private fun clampDayInMonth(year: Int, month: Int, day: Int): LocalDate {
+        val ym = YearMonth.of(year, month)
+        return ym.atDay(day.coerceIn(1, ym.lengthOfMonth()))
+    }
+
+    /**
+     * Computes expected pay date (`YYYY-MM-DD`) matching Kuota Web's `computeExpectedPayDate`:
+     * - `BIWEEKLY` (default payDay1=1, payDay2=16): day 1..15 -> payDay2 of M; day 16..end -> payDay1 of M+1.
+     * - `WEEKLY`: next date on or after `entryDate` matching `payWeekday` (0=Sunday..6=Saturday).
+     * - `MONTHLY`: `payDay1` (default 1) of M+1 if `payInArrears` else M.
+     * - `PER_ENTRY` (or missing job): defaults to `entryDate`.
+     */
+    fun computeExpectedSideJobPayDate(
+        entryDate: String,
+        job: SideJobRecord? = null,
+    ): String {
+        val parsed = parseIsoDateOrNull(entryDate) ?: return entryDate
+        val frequency = job?.payFrequency ?: SideJobPayFrequency.PER_ENTRY
+        val resolved: LocalDate = when (frequency) {
+            SideJobPayFrequency.PER_ENTRY -> parsed
+            SideJobPayFrequency.BIWEEKLY -> {
+                val payDay1 = job?.payDay1 ?: 1
+                val payDay2 = job?.payDay2 ?: 16
+                if (parsed.dayOfMonth <= 15) {
+                    clampDayInMonth(parsed.year, parsed.monthValue, payDay2)
+                } else {
+                    val nextYm = YearMonth.of(parsed.year, parsed.monthValue).plusMonths(1)
+                    clampDayInMonth(nextYm.year, nextYm.monthValue, payDay1)
+                }
+            }
+            SideJobPayFrequency.WEEKLY -> {
+                val targetJsWeekday = job?.payWeekday?.takeIf { it in 0..6 } ?: 5
+                val targetDow = jsDayToDayOfWeek(targetJsWeekday)
+                val currentJsWeekday = parsed.dayOfWeek.value % 7 // Sun=0..Sat=6
+                val targetJsNormalized = targetDow.value % 7
+                val delta = (targetJsNormalized - currentJsWeekday + 7) % 7
+                parsed.plusDays(delta.toLong())
+            }
+            SideJobPayFrequency.MONTHLY -> {
+                val payDay1 = job?.payDay1 ?: 1
+                val inArrears = job?.payInArrears ?: true
+                val targetYm = if (inArrears) {
+                    YearMonth.of(parsed.year, parsed.monthValue).plusMonths(1)
+                } else {
+                    YearMonth.of(parsed.year, parsed.monthValue)
+                }
+                clampDayInMonth(targetYm.year, targetYm.monthValue, payDay1)
+            }
+        }
+        return resolved.toString()
+    }
+
+    /**
+     * Effective pay date for a side-job entry (`expectedPayDate` falling back to `entryDate`).
+     * Never uses `collectedAt`.
+     */
+    fun getEffectiveSideJobPayDate(entry: SideJobEntryRecord): String =
+        entry.expectedPayDate?.takeIf { it.isNotBlank() } ?: entry.entryDate
+
+    fun isSideJobEntryInPayMonth(entry: SideJobEntryRecord, targetMonthKey: String): Boolean {
+        val ref = getEffectiveSideJobPayDate(entry)
+        return ref.length >= 7 && ref.substring(0, 7) == targetMonthKey
+    }
+
+    /**
+     * Routes a side-job pay date to Wave 1 (`day <= 15`) or Wave 2 (`day > 15`).
+     */
+    fun getSideJobWave(dateStr: String): Int {
+        val parsed = parseIsoDateOrNull(dateStr) ?: return 1
+        return if (parsed.dayOfMonth <= 15) 1 else 2
+    }
+
+    fun getSideJobWave(entry: SideJobEntryRecord): Int =
+        getSideJobWave(getEffectiveSideJobPayDate(entry))
+
+    fun summarizeSideJobsForMonth(
+        entries: List<SideJobEntryRecord>,
+        targetMonthKey: String,
+        profileCurrency: String,
+    ): SideJobsMonthSummary {
+        val buckets = mutableMapOf<String, CurrencySideJobTotals>()
+        for (entry in entries) {
+            if (!isSideJobEntryInPayMonth(entry, targetMonthKey)) continue
+            val cur = entry.currency.ifBlank { profileCurrency.ifBlank { "ARS" } }
+            val prev = buckets[cur] ?: CurrencySideJobTotals()
+            val wave = getSideJobWave(entry)
+            val next = if (entry.collected) {
+                prev.copy(
+                    collected = prev.collected + entry.amount,
+                    collectedWave1 = prev.collectedWave1 + if (wave == 1) entry.amount else 0.0,
+                    collectedWave2 = prev.collectedWave2 + if (wave == 2) entry.amount else 0.0,
+                    total = prev.total + entry.amount,
+                )
+            } else {
+                prev.copy(
+                    pending = prev.pending + entry.amount,
+                    pendingWave1 = prev.pendingWave1 + if (wave == 1) entry.amount else 0.0,
+                    pendingWave2 = prev.pendingWave2 + if (wave == 2) entry.amount else 0.0,
+                    total = prev.total + entry.amount,
+                )
+            }
+            buckets[cur] = next
+        }
+
+        val profileTotals = buckets[profileCurrency] ?: CurrencySideJobTotals()
+        val foreign = buckets.entries
+            .filter { (cur, totals) -> cur != profileCurrency && totals.total > 0.0 }
+            .sortedBy { it.key }
+            .map { (cur, totals) -> ForeignCurrencySideJobTotals(cur, totals) }
+
+        return SideJobsMonthSummary(
+            profileCurrency = profileTotals,
+            byCurrency = buckets,
+            foreignCurrencies = foreign,
+        )
     }
 }

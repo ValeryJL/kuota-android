@@ -465,4 +465,29 @@ object Calculations {
             foreignCurrencies = foreign,
         )
     }
+
+    private val CARRY_OVER_MONTH_KEY_REGEX = Regex("^\\d{4}-\\d{2}$")
+
+    fun sanitizeCarryOverByMonth(raw: Map<String, Double>?): Map<String, Double> {
+        if (raw.isNullOrEmpty()) return emptyMap()
+        return raw.filter { (key, value) ->
+            CARRY_OVER_MONTH_KEY_REGEX.matches(key) && value.isFinite()
+        }
+    }
+
+    fun setCarryOverForMonth(
+        map: Map<String, Double>,
+        monthKey: String,
+        value: Double?,
+    ): Map<String, Double> {
+        val next = map.toMutableMap()
+        if (value == null) {
+            next.remove(monthKey)
+            return next
+        }
+        if (CARRY_OVER_MONTH_KEY_REGEX.matches(monthKey) && value.isFinite()) {
+            next[monthKey] = value
+        }
+        return next
+    }
 }

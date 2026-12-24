@@ -101,7 +101,8 @@ fun DashboardScreen(
     val extrasAndShared = wave1Extras + wave2Extras
     val pendingExtras = sideJobsSummary.profileCurrency.pending
 
-    val effectivePrevRemainder = state.profile.carryOverOverride ?: 0.0
+    val monthCarryOver = state.profile.carryOverByMonth[monthKey]
+    val effectivePrevRemainder = monthCarryOver ?: 0.0
     val availableWithoutQ2 = prevMonthQ2 + currentQ1 + effectivePrevRemainder + extrasAndShared
 
     val cardTotalsMap = mutableMapOf<String, Pair<Double, Double>>()
@@ -192,8 +193,8 @@ fun DashboardScreen(
     val wave2Available = wave1PostBalance + currentQ1 + wave2Extras
     val wave2EndBalance = wave2Available - wave2Total
 
-    var editingCarryOver by remember { mutableStateOf(false) }
-    var carryInput by remember { mutableStateOf("") }
+    var editingCarryOver by remember(year, month) { mutableStateOf(false) }
+    var carryInput by remember(year, month) { mutableStateOf("") }
 
     LazyColumn(
         modifier = Modifier
@@ -287,7 +288,7 @@ fun DashboardScreen(
                                 ) {
                                     Icon(Icons.Default.Edit, contentDescription = "Editar resto", tint = KuotaColors.TextSecondary, modifier = Modifier.size(14.dp))
                                 }
-                                if (state.profile.carryOverOverride != null) {
+                                if (monthCarryOver != null) {
                                     IconButton(onClick = { onSetCarryOver(null) }, modifier = Modifier.size(22.dp)) {
                                         Icon(Icons.Default.Restore, contentDescription = "Reset", tint = KuotaColors.Amber, modifier = Modifier.size(14.dp))
                                     }
@@ -303,7 +304,7 @@ fun DashboardScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 TextButton(onClick = {
-                                    carryInput.replace(",", ".").toDoubleOrNull()?.let { onSetCarryOver(it) }
+                                    carryInput.replace(",", ".").toDoubleOrNull()?.takeIf { it.isFinite() }?.let { onSetCarryOver(it) }
                                     editingCarryOver = false
                                 }) {
                                     Text("OK")

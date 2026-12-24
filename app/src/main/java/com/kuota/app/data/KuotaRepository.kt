@@ -141,7 +141,7 @@ object KuotaRepository {
             payPeriod = PayPeriodType.fromValue(prof?.payPeriod),
             salaryEnabled = prof?.salaryEnabled ?: false,
             accentId = AccentId.fromId(prof?.accentId),
-            carryOverOverride = prof?.carryOverOverride,
+            carryOverByMonth = Calculations.sanitizeCarryOverByMonth(prof?.carryOverByMonth),
         )
 
         val spaces = spacesDef.await().map {
@@ -337,11 +337,14 @@ object KuotaRepository {
                 put("default_start_time", profile.defaultStartTime)
                 put("default_end_time", profile.defaultEndTime)
                 put("include_holidays_in_auto", profile.includeHolidaysInAuto)
-                if (profile.carryOverOverride != null) {
-                    put("carry_over_override", profile.carryOverOverride)
-                } else {
-                    put("carry_over_override", kotlinx.serialization.json.JsonNull)
-                }
+                put(
+                    "carry_over_by_month",
+                    buildJsonObject {
+                        Calculations.sanitizeCarryOverByMonth(profile.carryOverByMonth).forEach { (monthKey, amount) ->
+                            put(monthKey, amount)
+                        }
+                    },
+                )
                 put("pay_period", profile.payPeriod.value)
                 put("salary_enabled", profile.salaryEnabled)
                 put("accent_id", profile.accentId.id)

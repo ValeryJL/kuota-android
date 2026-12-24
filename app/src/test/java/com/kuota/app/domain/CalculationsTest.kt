@@ -219,4 +219,47 @@ class CalculationsTest {
         assertEquals("USD", summary.foreignCurrencies[0].currency)
         assertEquals(300.0, summary.foreignCurrencies[0].totals.collected, 0.01)
     }
+
+    @Test
+    fun carryOverByMonth_sanitizesIsolatesMonthsAndResetsTargetOnly() {
+        val sanitized = Calculations.sanitizeCarryOverByMonth(
+            mapOf(
+                "2026-12" to 15000.5,
+                "2027-01" to -3200.25,
+                "2027-02" to 0.0,
+                "2027-3" to 100.0,
+                "invalid" to 500.0,
+                "2027-04" to Double.NaN,
+                "2027-05" to Double.POSITIVE_INFINITY,
+            ),
+        )
+        assertEquals(
+            mapOf(
+                "2026-12" to 15000.5,
+                "2027-01" to -3200.25,
+                "2027-02" to 0.0,
+            ),
+            sanitized,
+        )
+        assertEquals(emptyMap<String, Double>(), Calculations.sanitizeCarryOverByMonth(null))
+
+        val initial = emptyMap<String, Double>()
+        val decOnly = Calculations.setCarryOverForMonth(initial, "2026-12", 25000.0)
+        val decAndJan = Calculations.setCarryOverForMonth(decOnly, "2027-01", 12000.0)
+        val allThree = Calculations.setCarryOverForMonth(decAndJan, "2027-02", -500.0)
+
+        assertEquals(emptyMap<String, Double>(), initial)
+        assertEquals(mapOf("2026-12" to 25000.0), decOnly)
+        assertEquals(
+            mapOf("2026-12" to 25000.0, "2027-01" to 12000.0, "2027-02" to -500.0),
+            allThree,
+        )
+
+        val resetJan = Calculations.setCarryOverForMonth(allThree, "2027-01", null)
+        assertEquals(mapOf("2026-12" to 25000.0, "2027-02" to -500.0), resetJan)
+        assertEquals(12000.0, allThree["2027-01"] ?: 0.0, 0.01)
+
+        assertEquals(resetJan, Calculations.setCarryOverForMonth(resetJan, "bad-key", 100.0))
+        assertEquals(resetJan, Calculations.setCarryOverForMonth(resetJan, "2027-03", Double.NaN))
+    }
 }

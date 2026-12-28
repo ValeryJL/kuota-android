@@ -253,7 +253,7 @@ data class UserProfileSettings(
     val salaryEnabled: Boolean = false,
     val payPeriod: PayPeriodType = PayPeriodType.BIWEEKLY,
     val accentId: AccentId = AccentId.INDIGO,
-    val carryOverOverride: Double? = null,
+    val carryOverByMonth: Map<String, Double> = emptyMap(),
 )
 
 data class MonotributoCategory(

@@ -14,7 +14,7 @@ data class ProfileDto(
     @SerialName("default_start_time") val defaultStartTime: String? = null,
     @SerialName("default_end_time") val defaultEndTime: String? = null,
     @SerialName("include_holidays_in_auto") val includeHolidaysInAuto: Boolean? = null,
-    @SerialName("carry_over_override") val carryOverOverride: Double? = null,
+    @SerialName("carry_over_by_month") val carryOverByMonth: Map<String, Double>? = null,
     @SerialName("pay_period") val payPeriod: String? = null,
     @SerialName("salary_enabled") val salaryEnabled: Boolean? = null,
     @SerialName("accent_id") val accentId: String? = null,

@@ -256,7 +256,16 @@ class KuotaViewModel : ViewModel() {
     }
 
     fun setCarryOverOverride(value: Double?) {
-        updateProfile { it.copy(carryOverOverride = value) }
+        val monthKey = Calculations.getMonthKey(_ui.value.year, _ui.value.month)
+        updateProfile { profile ->
+            profile.copy(
+                carryOverByMonth = Calculations.setCarryOverForMonth(
+                    profile.carryOverByMonth,
+                    monthKey,
+                    value,
+                ),
+            )
+        }
     }
 
     fun toggleInstallmentPaid(installmentId: String) {
